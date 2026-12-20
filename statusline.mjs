@@ -11,9 +11,8 @@
  */
 
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 
 const USE_COLOR =
   !process.env.NO_COLOR &&
@@ -234,142 +233,17 @@ function formatModel(model) {
   return style.cyan(truncatePlain(name, 26));
 }
 
-function uriToPath(uri) {
-  if (!uri || typeof uri !== 'string') return '';
-  if (uri.startsWith('file://')) {
-    try {
-      return fileURLToPath(uri);
-    } catch {
-      return '';
-    }
-  }
-  return uri;
-}
-
-function loadProjectById(projectsDir, projectId) {
-  if (!projectId) return '';
-  try {
-    const raw = fs.readFileSync(path.join(projectsDir, `${projectId}.json`), 'utf8');
-    const obj = JSON.parse(raw);
-    return obj?.name ? String(obj.name).trim() : '';
-  } catch {
-    return '';
-  }
-}
-
-function matchProjectByDir(projectsDir, targetDir) {
-  if (!targetDir) return '';
-  const resolved = path.resolve(targetDir);
-  let bestLen = -1;
-  let bestName = '';
-
-  let files;
-  try {
-    files = fs.readdirSync(projectsDir);
-  } catch {
-    return '';
-  }
-
-  for (const file of files) {
-    if (!file.endsWith('.json')) continue;
-    try {
-      const obj = JSON.parse(fs.readFileSync(path.join(projectsDir, file), 'utf8'));
-      const name = obj?.name ? String(obj.name).trim() : '';
-      const resources = obj?.projectResources?.resources;
-      if (!name || !Array.isArray(resources)) continue;
-      for (const r of resources) {
-        const uri = r?.folderUri || r?.gitFolder?.folderUri || '';
-        const folder = uriToPath(uri);
-        if (!folder) continue;
-        const norm = path.resolve(folder);
-        if (resolved === norm || resolved.startsWith(norm + path.sep)) {
-          if (norm.length > bestLen) {
-            bestLen = norm.length;
-            bestName = name;
-          }
-        }
-      }
-    } catch {
-      // ignore malformed project file
-    }
-  }
-  return bestName;
-}
-
-let sqliteModulePromise;
-async function lookupConversationProjectId(dbPath, conversationId) {
-  if (!conversationId || !fs.existsSync(dbPath)) return '';
-  try {
-    if (!sqliteModulePromise) {
-      sqliteModulePromise = import('node:sqlite').catch(() => null);
-    }
-    const mod = await sqliteModulePromise;
-    if (!mod?.DatabaseSync) return '';
-    const db = new mod.DatabaseSync(dbPath, { readOnly: true });
-    try {
-      const row = db
-        .prepare('SELECT project_id FROM conversation_summaries WHERE conversation_id = ?')
-        .get(conversationId);
-      return row?.project_id ? String(row.project_id) : '';
-    } finally {
-      db.close();
-    }
-  } catch {
-    return '';
-  }
-}
-
-/**
- * Resolve the agy Project name (not just directory basename).
- * Checks:
- *   1. Direct payload fields (`project_id`, `project`)
- *   2. `~/.gemini/antigravity-cli/conversation_summaries.db` (by `conversation_id`) -> `~/.gemini/config/projects/<id>.json`
- *   3. Longest `folderUri` prefix match across `~/.gemini/config/projects/*.json`
- */
-export async function resolveAgyProjectName(data = {}, options = {}) {
-  const home = options.homeDir || os.homedir();
-  const projectsDir = options.projectsDir || path.join(home, '.gemini', 'config', 'projects');
-  const dbPath =
-    options.dbPath || path.join(home, '.gemini', 'antigravity-cli', 'conversation_summaries.db');
-
-  if (data.project?.name) return String(data.project.name).trim();
-  const directId = data.project_id || data.project?.id || '';
-  if (directId) {
-    const name = loadProjectById(projectsDir, directId);
-    if (name) return name;
-  }
-
-  const convId = data.conversation_id || data.session_id || '';
-  if (convId) {
-    const projectId = await lookupConversationProjectId(dbPath, convId);
-    if (projectId) {
-      const name = loadProjectById(projectsDir, projectId);
-      if (name) return name;
-    }
-  }
-
-  const currentDir = data.workspace?.current_dir || data.workspace?.project_dir || data.cwd || '';
-  if (currentDir) {
-    const matched = matchProjectByDir(projectsDir, currentDir);
-    if (matched) return matched;
-  }
-  return '';
-}
-
-function formatProject(data, branch, agyProjectName = '') {
+function formatProject(data, branch) {
   const currentDir = data.workspace?.current_dir || data.cwd || process.cwd() || '';
   const projectDir = data.workspace?.project_dir || currentDir;
-  if (!agyProjectName && !projectDir && !currentDir) return '';
+  if (!projectDir && !currentDir) return '';
 
-  let label = agyProjectName;
-  if (!label) {
-    const baseName = path.basename(projectDir || currentDir) || projectDir || currentDir;
-    label = baseName;
-    if (projectDir && currentDir && currentDir !== projectDir) {
-      const rel = path.relative(projectDir, currentDir);
-      if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
-        label = `${baseName}/${rel}`;
-      }
+  const baseName = path.basename(projectDir || currentDir) || projectDir || currentDir;
+  let label = baseName;
+  if (projectDir && currentDir && currentDir !== projectDir) {
+    const rel = path.relative(projectDir, currentDir);
+    if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
+      label = `${baseName}/${rel}`;
     }
   }
   label = truncatePlain(label, 24);
@@ -597,7 +471,7 @@ export function renderStatusLine(data = {}, options = {}) {
 
   const state = formatState(safe.agent_state);
   const model = formatModel(safe.model);
-  const project = formatProject(safe, branch, options.projectName || '');
+  const project = formatProject(safe, branch);
   const session = formatSession(safe, termWidth >= 110 ? 22 : 14);
   const counters = formatCounters(safe);
   const cost = formatCost(safe.cost);
@@ -641,8 +515,7 @@ async function readStdin() {
 async function main() {
   try {
     const data = await readStdin();
-    const projectName = await resolveAgyProjectName(data);
-    const out = renderStatusLine(data, { projectName });
+    const out = renderStatusLine(data);
     process.stdout.write(out);
   } catch {
     // Never fail loudly in status line to avoid hitting agy's 30-failure auto-disable.

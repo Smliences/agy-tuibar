@@ -11,7 +11,6 @@ import {
   formatTokens,
   readGitBranch,
   renderStatusLine,
-  resolveAgyProjectName,
   stringWidth,
   stripAnsi,
   truncatePlain,
@@ -176,37 +175,20 @@ test('renderStatusLine falls back to cwd for project name', () => {
   assert.match(out.split('\n')[0], new RegExp(path.basename(process.cwd())));
 });
 
-test('resolveAgyProjectName matches folderUri from projects directory', async () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-proj-'));
-  try {
-    const projectsDir = path.join(tmp, 'projects');
-    fs.mkdirSync(projectsDir, { recursive: true });
-    fs.writeFileSync(
-      path.join(projectsDir, 'p1.json'),
-      JSON.stringify({
-        id: 'p1',
-        name: 'MyAgyProject',
-        projectResources: {
-          resources: [{ folderUri: 'file:///Users/demo/repo' }],
+test('renderStatusLine shows current subdirectory relative to project_dir', () => {
+  const rendered = stripAnsi(
+    renderStatusLine(
+      {
+        workspace: {
+          project_dir: '/Users/demo/repo',
+          current_dir: '/Users/demo/repo/sub',
         },
-      })
-    );
-    const name = await resolveAgyProjectName(
-      { workspace: { current_dir: '/Users/demo/repo/sub' } },
-      { projectsDir, dbPath: path.join(tmp, 'missing.db') }
-    );
-    assert.equal(name, 'MyAgyProject');
-
-    const rendered = stripAnsi(
-      renderStatusLine(
-        { workspace: { current_dir: '/Users/demo/repo/sub' }, terminal_width: 100 },
-        { projectName: name, branch: '' }
-      )
-    );
-    assert.match(rendered, /MyAgyProject/);
-  } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
-  }
+        terminal_width: 100,
+      },
+      { branch: '' }
+    )
+  );
+  assert.match(rendered, /repo\/sub/);
 });
 
 test('renderStatusLine collapses cleanly on narrow terminals', () => {
