@@ -493,8 +493,8 @@ export function renderStatusLine(data = {}, options = {}) {
     barWidth: quotaBarWidth,
   });
 
-  const line1 = joinFitting([state, model, project, session], sep, termWidth);
-  const line2 = joinFitting([ctx, cache, ...quotaItems, cost, counters], sep, termWidth);
+  const line1 = joinFitting([state, model, ctx, project, session], sep, termWidth);
+  const line2 = joinFitting([cache, ...quotaItems, cost, counters], sep, termWidth);
   return `${line1}\n${line2}`;
 }
 

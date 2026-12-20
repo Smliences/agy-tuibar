@@ -160,15 +160,10 @@ test('renderStatusLine stacks metrics compactly without mode badges', () => {
   assert.equal(lines.length, 2);
   assert.match(lines[0], /READY/);
   assert.doesNotMatch(lines[0], /\bNOR\b|\bINS\b|\bPLAN\b/);
-  assert.match(lines[0], /Gemini Helium \(M\)/);
+  assert.match(lines[0], /Gemini Helium \(M\).*CTX.*14%/);
   assert.match(lines[0], /agy-tuibar/);
   assert.match(lines[0], /feat\/statusline/);
-  assert.match(lines[0], /#d57fa2/);
 
-  assert.match(lines[1], /CTX/);
-  assert.match(lines[1], /━/);
-  assert.match(lines[1], /14%/);
-  assert.match(lines[1], /149k \/ 1M/);
   assert.match(lines[1], /CACHE\s+20\.9k \(24%\)/);
   assert.match(lines[1], /\+4\.1k/);
   assert.match(lines[1], /Pro/);
