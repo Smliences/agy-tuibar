@@ -219,36 +219,6 @@ function formatState(agentState) {
   }
 }
 
-function formatVimMode(vim) {
-  const mode = vim?.mode;
-  if (!mode) return '';
-  switch (mode) {
-    case 'INSERT':
-      return style.bgGreen(' INS ');
-    case 'VISUAL':
-      return style.bgMagenta(' VIS ');
-    case 'VISUAL LINE':
-      return style.bgMagenta(' V-L ');
-    case 'NORMAL':
-    default:
-      return style.bgBlue(' NOR ');
-  }
-}
-
-function formatCycleMode(cycleMode) {
-  if (!cycleMode) return '';
-  switch (cycleMode) {
-    case 'plan':
-      return style.brightMagenta('PLAN');
-    case 'auto':
-      return style.brightGreen('AUTO');
-    case 'accept-edits':
-      return style.brightYellow('EDIT');
-    default:
-      return style.dim(String(cycleMode).toUpperCase());
-  }
-}
-
 function formatModel(model) {
   if (!model) return '';
   let name = String(model.display_name || model.id || '').trim();
@@ -264,7 +234,7 @@ function formatModel(model) {
 }
 
 function formatProject(data, branch) {
-  const currentDir = data.workspace?.current_dir || data.cwd || '';
+  const currentDir = data.workspace?.current_dir || data.cwd || process.cwd() || '';
   const projectDir = data.workspace?.project_dir || currentDir;
   if (!projectDir && !currentDir) return '';
 
@@ -389,10 +359,10 @@ function shortBucketLabel(id) {
   return lower.replace(/^gemini[-_]?/, '').replace(/[-_]+/g, '').slice(0, 6) || 'q';
 }
 
-function formatQuota(quota, planTier, { maxBuckets = 2, barWidth = 8 } = {}) {
-  const parts = [];
+function formatQuotaItems(quota, planTier, { maxBuckets = 2, barWidth = 8 } = {}) {
+  const items = [];
   if (planTier) {
-    parts.push(style.brightMagenta(String(planTier)));
+    items.push(style.brightMagenta(String(planTier)));
   }
 
   if (quota && typeof quota === 'object') {
@@ -419,16 +389,16 @@ function formatQuota(quota, planTier, { maxBuckets = 2, barWidth = 8 } = {}) {
         const bar = barWidth > 0 ? `${renderBar(pct, barWidth, { invert: true })} ` : '';
         let seg = `${style.dim(label)} ${bar}${pctColor(`${Math.round(pct)}%`)}`;
         if (reset) seg += ` ${style.brightBlack(`(${reset})`)}`;
-        parts.push(seg);
+        items.push(seg);
       } else if (typeof b.remaining_amount === 'number') {
         let seg = `${style.dim(label)} ${style.brightCyan(String(b.remaining_amount))}`;
         if (reset) seg += ` ${style.brightBlack(`(${reset})`)}`;
-        parts.push(seg);
+        items.push(seg);
       }
     }
   }
 
-  return parts.join('    ');
+  return items;
 }
 
 function formatCost(cost) {
@@ -467,101 +437,81 @@ function formatCounters(data) {
   return tags.join(' ');
 }
 
-function joinFitting(segments, sep, maxWidth) {
-  const nonEmpty = segments.filter(Boolean);
-  if (!maxWidth || maxWidth <= 0) return nonEmpty.join(sep);
+/**
+ * Distribute segments evenly across `maxWidth` columns (CSS space-between style).
+ * Drops trailing segments if the row would overflow `maxWidth`.
+ */
+function distributeEvenly(segments, maxWidth, minGap = 2) {
+  const list = segments.filter(Boolean);
+  if (list.length === 0) return '';
+  if (list.length === 1) return list[0];
+  if (!maxWidth || maxWidth <= 0) return list.join(' '.repeat(minGap));
 
-  const sepW = stringWidth(sep);
-  const kept = [];
-  let used = 0;
-
-  for (let i = 0; i < nonEmpty.length; i += 1) {
-    const seg = nonEmpty[i];
-    const w = stringWidth(seg);
-    const needed = i === 0 ? w : sepW + w;
-    if (kept.length === 0 || used + needed <= maxWidth) {
-      kept.push(seg);
-      used += needed;
+  while (list.length > 1) {
+    const widths = list.map((s) => stringWidth(s));
+    const sumW = widths.reduce((a, b) => a + b, 0);
+    const gaps = list.length - 1;
+    const minTotal = sumW + gaps * minGap;
+    if (minTotal <= maxWidth) {
+      const free = maxWidth - sumW;
+      const baseGap = Math.floor(free / gaps);
+      const extra = free % gaps;
+      let out = list[0];
+      for (let i = 1; i < list.length; i += 1) {
+        const g = baseGap + (i <= extra ? 1 : 0);
+        out += ' '.repeat(g) + list[i];
+      }
+      return out;
     }
+    list.pop();
   }
-  return kept.join(sep);
-}
-
-function spreadLine(leftSegments, rightSegments, maxWidth, sep = '   ', minGap = 3) {
-  const left = leftSegments.filter(Boolean).join(sep);
-  const rightList = rightSegments.filter(Boolean);
-  if (rightList.length === 0) {
-    return joinFitting(leftSegments, sep, maxWidth);
-  }
-  if (!maxWidth || maxWidth <= 0) {
-    return [left, rightList.join(sep)].filter(Boolean).join(' '.repeat(minGap));
-  }
-
-  const leftFitted = joinFitting(leftSegments, sep, maxWidth);
-  const leftW = stringWidth(leftFitted);
-  const availableForRight = maxWidth - leftW - minGap;
-
-  if (availableForRight <= 0) {
-    return leftFitted;
-  }
-
-  const rightFitted = joinFitting(rightList, sep, availableForRight);
-  const rightW = stringWidth(rightFitted);
-  if (!rightFitted) return leftFitted;
-
-  const gap = Math.max(minGap, maxWidth - leftW - rightW);
-  return `${leftFitted}${' '.repeat(gap)}${rightFitted}`;
+  return list[0];
 }
 
 export function renderStatusLine(data = {}, options = {}) {
   const safe = data && typeof data === 'object' ? data : {};
   const termWidth =
     Number(options.terminalWidth ?? safe.terminal_width ?? process.stdout.columns ?? 0) || 100;
-  const sep = '   ';
   const branch =
     options.branch !== undefined
       ? options.branch
-      : readGitBranch(safe.workspace?.current_dir || safe.workspace?.project_dir || safe.cwd);
+      : readGitBranch(
+          safe.workspace?.current_dir || safe.workspace?.project_dir || safe.cwd || process.cwd()
+        );
 
   const state = formatState(safe.agent_state);
-  const vim = formatVimMode(safe.vim);
-  const cycle = formatCycleMode(safe.cycle_mode);
   const model = formatModel(safe.model);
   const project = formatProject(safe, branch);
-  const session = formatSession(safe, termWidth >= 110 ? 24 : 16);
+  const session = formatSession(safe, termWidth >= 110 ? 22 : 14);
   const counters = formatCounters(safe);
   const cost = formatCost(safe.cost);
 
   if (termWidth < 68) {
-    // Compact single-line layout for narrow terminals
+    // Compact single-line layout for narrow terminals (keep project visible)
     const ctx = formatContext(safe.context_window, 0);
     const cache = formatCache(safe.context_window);
-    const quota = formatQuota(safe.quota, safe.plan_tier, { maxBuckets: 1, barWidth: 0 });
-    return joinFitting(
-      [state, vim, ctx, cache, quota, project].filter(Boolean),
-      '  ',
-      termWidth
-    );
+    const quota = formatQuotaItems(safe.quota, safe.plan_tier, { maxBuckets: 1, barWidth: 0 });
+    return distributeEvenly([state, project, ctx, cache, quota[0]], termWidth, 2);
   }
 
   const ctxBarWidth = termWidth >= 100 ? 10 : 6;
   const quotaBarWidth = termWidth >= 100 ? 8 : 5;
   const ctx = formatContext(safe.context_window, ctxBarWidth);
   const cache = formatCache(safe.context_window);
-  const quota = formatQuota(safe.quota, safe.plan_tier, {
+  const quotaItems = formatQuotaItems(safe.quota, safe.plan_tier, {
     maxBuckets: termWidth >= 96 ? 2 : 1,
     barWidth: quotaBarWidth,
   });
 
-  // Row 1: status/model on left, project/session on right
-  const line1 = spreadLine([state, vim, cycle, model], [project, session], termWidth, sep, 3);
-  // Row 2: context bar on left, cache hit on right
-  const line2 = spreadLine([ctx], [cache], termWidth, sep, 3);
-  // Row 3: plan & quota bars on left, cost & counters on right (only when present)
+  // Row 1: state, model, project, session — evenly distributed
+  const line1 = distributeEvenly([state, model, project, session], termWidth, 2);
+  // Row 2: context bar, cache hit, cost — evenly distributed
+  const line2 = distributeEvenly([ctx, cache, cost], termWidth, 2);
+  // Row 3: plan tier, quota bars, counters — evenly distributed (omitted if empty)
   const lines = [line1, line2];
-  const hasLine3 = Boolean(quota || cost || counters);
-  if (hasLine3) {
-    lines.push(spreadLine([quota], [cost, counters], termWidth, sep, 3));
+  const line3Items = [...quotaItems, counters].filter(Boolean);
+  if (line3Items.length > 0) {
+    lines.push(distributeEvenly(line3Items, termWidth, 2));
   }
   return lines.join('\n');
 }

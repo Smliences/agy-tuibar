@@ -154,12 +154,12 @@ test('readGitBranch reads normal .git/HEAD and detached HEAD', () => {
   }
 });
 
-test('renderStatusLine includes all requested metrics across 3 airy lines', () => {
+test('renderStatusLine evenly distributes metrics without mode badges', () => {
   const out = stripAnsi(renderStatusLine(SAMPLE_FULL, { branch: 'feat/statusline' }));
   const lines = out.split('\n');
   assert.equal(lines.length, 3);
   assert.match(lines[0], /READY/);
-  assert.match(lines[0], /NOR/);
+  assert.doesNotMatch(lines[0], /\bNOR\b|\bINS\b|\bPLAN\b/);
   assert.match(lines[0], /Gemini Helium \(M\)/);
   assert.match(lines[0], /agy-tuibar/);
   assert.match(lines[0], /feat\/statusline/);
@@ -171,12 +171,17 @@ test('renderStatusLine includes all requested metrics across 3 airy lines', () =
   assert.match(lines[1], /149k \/ 1M/);
   assert.match(lines[1], /CACHE\s+20\.9k \(24%\)/);
   assert.match(lines[1], /\+4\.1k/);
+  assert.match(lines[1], /\$0\.421/);
 
   assert.match(lines[2], /Pro/);
   assert.match(lines[2], /5h [━─]+ 72% \(2h37m\)/);
   assert.match(lines[2], /wk [━─]+ 94% \(6d11h\)/);
-  assert.match(lines[2], /\$0\.421/);
   assert.match(lines[2], /1S 1T 2A/);
+});
+
+test('renderStatusLine falls back to cwd for project name', () => {
+  const out = stripAnsi(renderStatusLine({ terminal_width: 100 }, { branch: '' }));
+  assert.match(out.split('\n')[0], new RegExp(path.basename(process.cwd())));
 });
 
 test('renderStatusLine collapses cleanly on narrow terminals', () => {
