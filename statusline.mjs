@@ -148,15 +148,22 @@ export function formatDuration(seconds) {
   return `${s}s`;
 }
 
-export function renderBar(percent, width = 8) {
+/**
+ * Render a sleek horizontal progress bar.
+ * When `invert` is false (e.g. context usage): higher % = warning/red.
+ * When `invert` is true  (e.g. remaining quota): lower % = warning/red.
+ */
+export function renderBar(percent, width = 10, { invert = false } = {}) {
   const clamped = Math.max(0, Math.min(100, percent));
   const filled = Math.round((clamped / 100) * width);
   const empty = Math.max(0, width - filled);
-  const fillChar = '█';
-  const emptyChar = '░';
-  const colorFn =
-    clamped >= 85 ? style.brightRed : clamped >= 65 ? style.brightYellow : style.brightGreen;
-  return colorFn(fillChar.repeat(filled)) + style.brightBlack(emptyChar.repeat(empty));
+  let colorFn;
+  if (invert) {
+    colorFn = clamped <= 15 ? style.brightRed : clamped <= 40 ? style.brightYellow : style.brightGreen;
+  } else {
+    colorFn = clamped >= 85 ? style.brightRed : clamped >= 65 ? style.brightYellow : style.brightGreen;
+  }
+  return colorFn('━'.repeat(filled)) + style.brightBlack('─'.repeat(empty));
 }
 
 /**
@@ -298,9 +305,9 @@ function formatSession(data, maxTitleCols = 22) {
   return parts.join(' ');
 }
 
-function formatContext(cw, barWidth = 8) {
+function formatContext(cw, barWidth = 10) {
   if (!cw || typeof cw !== 'object') {
-    return `${style.dim('CTX')} ${style.brightBlack('--')}`;
+    return `${style.dim('CTX')}  ${style.brightBlack('--')}`;
   }
 
   const size = typeof cw.context_window_size === 'number' ? cw.context_window_size : 0;
@@ -329,26 +336,26 @@ function formatContext(cw, barWidth = 8) {
   if (usedPct !== null) {
     const pctColor =
       usedPct >= 85 ? style.brightRed : usedPct >= 65 ? style.brightYellow : style.brightGreen;
-    if (barWidth > 0) parts.push(renderBar(usedPct, barWidth));
+    if (barWidth > 0) parts.push(renderBar(usedPct, barWidth, { invert: false }));
     parts.push(pctColor(`${usedPct.toFixed(usedPct >= 10 ? 0 : 1)}%`));
   }
 
   if (size > 0) {
     const usedTokens = usedPct !== null ? Math.round((usedPct / 100) * size) : currentTotal;
-    parts.push(style.brightBlack(`${formatTokens(usedTokens)}/${formatTokens(size)}`));
+    parts.push(style.brightBlack(`${formatTokens(usedTokens)} / ${formatTokens(size)}`));
   } else if (currentTotal > 0) {
     parts.push(style.brightBlack(formatTokens(currentTotal)));
   } else if (usedPct === null) {
     parts.push(style.brightBlack('--'));
   }
 
-  return parts.join(' ');
+  return parts.join('  ');
 }
 
 function formatCache(cw) {
   const cur = cw?.current_usage;
   if (!cur || typeof cur !== 'object') {
-    return `${style.dim('CACHE')} ${style.brightBlack('--')}`;
+    return `${style.dim('CACHE')}  ${style.brightBlack('--')}`;
   }
   const cacheRead = Number(cur.cache_read_input_tokens || 0);
   const cacheCreate = Number(cur.cache_creation_input_tokens || 0);
@@ -356,19 +363,19 @@ function formatCache(cw) {
   const denom = input + cacheRead + cacheCreate;
 
   if (cacheRead === 0 && cacheCreate === 0) {
-    return `${style.dim('CACHE')} ${style.brightBlack('0')}`;
+    return `${style.dim('CACHE')}  ${style.brightBlack('0')}`;
   }
 
   const hitPct = denom > 0 ? Math.min(100, (cacheRead / denom) * 100) : 0;
   const hitColor =
     hitPct >= 70 ? style.brightGreen : hitPct >= 30 ? style.brightCyan : style.brightYellow;
 
-  let text = `${style.dim('CACHE')} ${hitColor(formatTokens(cacheRead))}`;
+  let text = `${style.dim('CACHE')}  ${hitColor(formatTokens(cacheRead))}`;
   if (denom > 0) {
     text += ` ${hitColor(`(${Math.round(hitPct)}%)`)}`;
   }
   if (cacheCreate > 0) {
-    text += ` ${style.brightBlack(`+${formatTokens(cacheCreate)}`)}`;
+    text += `  ${style.brightBlack(`+${formatTokens(cacheCreate)}`)}`;
   }
   return text;
 }
@@ -382,10 +389,10 @@ function shortBucketLabel(id) {
   return lower.replace(/^gemini[-_]?/, '').replace(/[-_]+/g, '').slice(0, 6) || 'q';
 }
 
-function formatQuota(quota, planTier, maxBuckets = 2) {
+function formatQuota(quota, planTier, { maxBuckets = 2, barWidth = 8 } = {}) {
   const parts = [];
   if (planTier) {
-    parts.push(style.dim('TIER') + ' ' + style.brightMagenta(String(planTier)));
+    parts.push(style.brightMagenta(String(planTier)));
   }
 
   if (quota && typeof quota === 'object') {
@@ -409,19 +416,19 @@ function formatQuota(quota, planTier, maxBuckets = 2) {
         const pct = Math.max(0, Math.min(100, b.remaining_fraction * 100));
         const pctColor =
           pct <= 15 ? style.brightRed : pct <= 40 ? style.brightYellow : style.brightGreen;
-        const glyph = pct <= 15 ? '▂' : pct <= 40 ? '▄' : pct <= 75 ? '▆' : '▇';
-        let seg = `${style.dim(label)} ${pctColor(`${glyph} ${Math.round(pct)}%`)}`;
-        if (reset) seg += style.brightBlack(`(${reset})`);
+        const bar = barWidth > 0 ? `${renderBar(pct, barWidth, { invert: true })} ` : '';
+        let seg = `${style.dim(label)} ${bar}${pctColor(`${Math.round(pct)}%`)}`;
+        if (reset) seg += ` ${style.brightBlack(`(${reset})`)}`;
         parts.push(seg);
       } else if (typeof b.remaining_amount === 'number') {
         let seg = `${style.dim(label)} ${style.brightCyan(String(b.remaining_amount))}`;
-        if (reset) seg += style.brightBlack(`(${reset})`);
+        if (reset) seg += ` ${style.brightBlack(`(${reset})`)}`;
         parts.push(seg);
       }
     }
   }
 
-  return parts.join(' ');
+  return parts.join('    ');
 }
 
 function formatCost(cost) {
@@ -480,11 +487,37 @@ function joinFitting(segments, sep, maxWidth) {
   return kept.join(sep);
 }
 
+function spreadLine(leftSegments, rightSegments, maxWidth, sep = '   ', minGap = 3) {
+  const left = leftSegments.filter(Boolean).join(sep);
+  const rightList = rightSegments.filter(Boolean);
+  if (rightList.length === 0) {
+    return joinFitting(leftSegments, sep, maxWidth);
+  }
+  if (!maxWidth || maxWidth <= 0) {
+    return [left, rightList.join(sep)].filter(Boolean).join(' '.repeat(minGap));
+  }
+
+  const leftFitted = joinFitting(leftSegments, sep, maxWidth);
+  const leftW = stringWidth(leftFitted);
+  const availableForRight = maxWidth - leftW - minGap;
+
+  if (availableForRight <= 0) {
+    return leftFitted;
+  }
+
+  const rightFitted = joinFitting(rightList, sep, availableForRight);
+  const rightW = stringWidth(rightFitted);
+  if (!rightFitted) return leftFitted;
+
+  const gap = Math.max(minGap, maxWidth - leftW - rightW);
+  return `${leftFitted}${' '.repeat(gap)}${rightFitted}`;
+}
+
 export function renderStatusLine(data = {}, options = {}) {
   const safe = data && typeof data === 'object' ? data : {};
   const termWidth =
     Number(options.terminalWidth ?? safe.terminal_width ?? process.stdout.columns ?? 0) || 100;
-  const sep = style.brightBlack(' │ ');
+  const sep = '   ';
   const branch =
     options.branch !== undefined
       ? options.branch
@@ -495,7 +528,7 @@ export function renderStatusLine(data = {}, options = {}) {
   const cycle = formatCycleMode(safe.cycle_mode);
   const model = formatModel(safe.model);
   const project = formatProject(safe, branch);
-  const session = formatSession(safe, termWidth >= 100 ? 28 : 18);
+  const session = formatSession(safe, termWidth >= 110 ? 24 : 16);
   const counters = formatCounters(safe);
   const cost = formatCost(safe.cost);
 
@@ -503,25 +536,34 @@ export function renderStatusLine(data = {}, options = {}) {
     // Compact single-line layout for narrow terminals
     const ctx = formatContext(safe.context_window, 0);
     const cache = formatCache(safe.context_window);
-    const quota = formatQuota(safe.quota, safe.plan_tier, 1);
+    const quota = formatQuota(safe.quota, safe.plan_tier, { maxBuckets: 1, barWidth: 0 });
     return joinFitting(
       [state, vim, ctx, cache, quota, project].filter(Boolean),
-      sep,
+      '  ',
       termWidth
     );
   }
 
-  const barWidth = termWidth >= 100 ? 8 : 5;
-  const ctx = formatContext(safe.context_window, barWidth);
+  const ctxBarWidth = termWidth >= 100 ? 10 : 6;
+  const quotaBarWidth = termWidth >= 100 ? 8 : 5;
+  const ctx = formatContext(safe.context_window, ctxBarWidth);
   const cache = formatCache(safe.context_window);
-  const quota = formatQuota(safe.quota, safe.plan_tier, termWidth >= 96 ? 2 : 1);
+  const quota = formatQuota(safe.quota, safe.plan_tier, {
+    maxBuckets: termWidth >= 96 ? 2 : 1,
+    barWidth: quotaBarWidth,
+  });
 
-  const line1Segments = [state, vim, cycle, model, project, session];
-  const line2Segments = [ctx, cache, quota, cost, counters];
-
-  const line1 = joinFitting(line1Segments, sep, termWidth);
-  const line2 = joinFitting(line2Segments, sep, termWidth);
-  return `${line1}\n${line2}`;
+  // Row 1: status/model on left, project/session on right
+  const line1 = spreadLine([state, vim, cycle, model], [project, session], termWidth, sep, 3);
+  // Row 2: context bar on left, cache hit on right
+  const line2 = spreadLine([ctx], [cache], termWidth, sep, 3);
+  // Row 3: plan & quota bars on left, cost & counters on right (only when present)
+  const lines = [line1, line2];
+  const hasLine3 = Boolean(quota || cost || counters);
+  if (hasLine3) {
+    lines.push(spreadLine([quota], [cost, counters], termWidth, sep, 3));
+  }
+  return lines.join('\n');
 }
 
 async function readStdin() {
