@@ -209,6 +209,14 @@ test('resolveAgyProjectName matches folderUri from projects directory', async ()
   }
 });
 
+test('renderStatusLine uses real input+cache tokens without back-calculating from percentage', () => {
+  const rendered = stripAnsi(
+    renderStatusLine(SAMPLE_FULL, { branch: 'feat/statusline' })
+  );
+  // 63382 + 4096 + 20857 = 88335 (88.3k), NOT 14.24% * 1048576 (149k)
+  assert.match(rendered, /CTX\s+[━─]+\s+14%\s+88\.3k \/ 1M/);
+});
+
 test('renderStatusLine collapses cleanly on narrow terminals', () => {
   const out = stripAnsi(
     renderStatusLine({ ...SAMPLE_FULL, terminal_width: 60 }, { branch: 'feat/statusline' })
