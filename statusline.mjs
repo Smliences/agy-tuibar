@@ -409,23 +409,24 @@ function formatContext(cw, barWidth = 10) {
   const size = typeof cw.context_window_size === 'number' ? cw.context_window_size : 0;
   const current = cw.current_usage;
   const totalIn = typeof cw.total_input_tokens === 'number' ? cw.total_input_tokens : 0;
-  const totalOut = typeof cw.total_output_tokens === 'number' ? cw.total_output_tokens : 0;
 
   let usedPct =
     typeof cw.used_percentage === 'number' && Number.isFinite(cw.used_percentage)
       ? cw.used_percentage
       : null;
 
-  const currentTotal =
-    current && typeof current === 'object'
-      ? (current.input_tokens || 0) +
-        (current.cache_read_input_tokens || 0) +
-        (current.cache_creation_input_tokens || 0) +
-        (current.output_tokens || 0)
-      : totalIn + totalOut;
+  // Use actual input + cache tokens (excluding output_tokens).
+  // Never back-calculate usedTokens from used_percentage * context_window_size,
+  // because used_percentage may be aligned with an auto-compaction ceiling.
+  const hasCurrent = current && typeof current === 'object';
+  const usedTokens = hasCurrent
+    ? (current.input_tokens || 0) +
+      (current.cache_read_input_tokens || 0) +
+      (current.cache_creation_input_tokens || 0)
+    : totalIn;
 
-  if (usedPct === null && size > 0) {
-    usedPct = (currentTotal / size) * 100;
+  if (usedPct === null && size > 0 && usedTokens > 0) {
+    usedPct = (usedTokens / size) * 100;
   }
 
   const parts = [style.dim('CTX')];
@@ -436,11 +437,10 @@ function formatContext(cw, barWidth = 10) {
     parts.push(pctColor(`${usedPct.toFixed(usedPct >= 10 ? 0 : 1)}%`));
   }
 
-  if (size > 0) {
-    const usedTokens = usedPct !== null ? Math.round((usedPct / 100) * size) : currentTotal;
+  if (size > 0 && usedTokens > 0) {
     parts.push(style.brightBlack(`${formatTokens(usedTokens)} / ${formatTokens(size)}`));
-  } else if (currentTotal > 0) {
-    parts.push(style.brightBlack(formatTokens(currentTotal)));
+  } else if (usedTokens > 0) {
+    parts.push(style.brightBlack(formatTokens(usedTokens)));
   } else if (usedPct === null) {
     parts.push(style.brightBlack('--'));
   }
