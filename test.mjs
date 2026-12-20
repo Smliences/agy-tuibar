@@ -154,10 +154,10 @@ test('readGitBranch reads normal .git/HEAD and detached HEAD', () => {
   }
 });
 
-test('renderStatusLine evenly distributes metrics without mode badges', () => {
+test('renderStatusLine stacks metrics compactly without mode badges', () => {
   const out = stripAnsi(renderStatusLine(SAMPLE_FULL, { branch: 'feat/statusline' }));
   const lines = out.split('\n');
-  assert.equal(lines.length, 3);
+  assert.equal(lines.length, 2);
   assert.match(lines[0], /READY/);
   assert.doesNotMatch(lines[0], /\bNOR\b|\bINS\b|\bPLAN\b/);
   assert.match(lines[0], /Gemini Helium \(M\)/);
@@ -171,12 +171,8 @@ test('renderStatusLine evenly distributes metrics without mode badges', () => {
   assert.match(lines[1], /149k \/ 1M/);
   assert.match(lines[1], /CACHE\s+20\.9k \(24%\)/);
   assert.match(lines[1], /\+4\.1k/);
-  assert.match(lines[1], /\$0\.421/);
-
-  assert.match(lines[2], /Pro/);
-  assert.match(lines[2], /5h [━─]+ 72% \(2h37m\)/);
-  assert.match(lines[2], /wk [━─]+ 94% \(6d11h\)/);
-  assert.match(lines[2], /1S 1T 2A/);
+  assert.match(lines[1], /Pro/);
+  assert.match(lines[1], /5h [━─]+ 72% \(2h37m\)/);
 });
 
 test('renderStatusLine falls back to cwd for project name', () => {

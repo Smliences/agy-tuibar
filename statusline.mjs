@@ -437,41 +437,31 @@ function formatCounters(data) {
   return tags.join(' ');
 }
 
-/**
- * Distribute segments evenly across `maxWidth` columns (CSS space-between style).
- * Drops trailing segments if the row would overflow `maxWidth`.
- */
-function distributeEvenly(segments, maxWidth, minGap = 2) {
-  const list = segments.filter(Boolean);
-  if (list.length === 0) return '';
-  if (list.length === 1) return list[0];
-  if (!maxWidth || maxWidth <= 0) return list.join(' '.repeat(minGap));
+function joinFitting(segments, sep, maxWidth) {
+  const nonEmpty = segments.filter(Boolean);
+  if (!maxWidth || maxWidth <= 0) return nonEmpty.join(sep);
 
-  while (list.length > 1) {
-    const widths = list.map((s) => stringWidth(s));
-    const sumW = widths.reduce((a, b) => a + b, 0);
-    const gaps = list.length - 1;
-    const minTotal = sumW + gaps * minGap;
-    if (minTotal <= maxWidth) {
-      const free = maxWidth - sumW;
-      const baseGap = Math.floor(free / gaps);
-      const extra = free % gaps;
-      let out = list[0];
-      for (let i = 1; i < list.length; i += 1) {
-        const g = baseGap + (i <= extra ? 1 : 0);
-        out += ' '.repeat(g) + list[i];
-      }
-      return out;
+  const sepW = stringWidth(sep);
+  const kept = [];
+  let used = 0;
+
+  for (let i = 0; i < nonEmpty.length; i += 1) {
+    const seg = nonEmpty[i];
+    const w = stringWidth(seg);
+    const needed = i === 0 ? w : sepW + w;
+    if (kept.length === 0 || used + needed <= maxWidth) {
+      kept.push(seg);
+      used += needed;
     }
-    list.pop();
   }
-  return list[0];
+  return kept.join(sep);
 }
 
 export function renderStatusLine(data = {}, options = {}) {
   const safe = data && typeof data === 'object' ? data : {};
   const termWidth =
     Number(options.terminalWidth ?? safe.terminal_width ?? process.stdout.columns ?? 0) || 100;
+  const sep = style.brightBlack(' │ ');
   const branch =
     options.branch !== undefined
       ? options.branch
@@ -491,11 +481,11 @@ export function renderStatusLine(data = {}, options = {}) {
     const ctx = formatContext(safe.context_window, 0);
     const cache = formatCache(safe.context_window);
     const quota = formatQuotaItems(safe.quota, safe.plan_tier, { maxBuckets: 1, barWidth: 0 });
-    return distributeEvenly([state, project, ctx, cache, quota[0]], termWidth, 2);
+    return joinFitting([state, project, ctx, cache, quota[0]], sep, termWidth);
   }
 
-  const ctxBarWidth = termWidth >= 100 ? 10 : 6;
-  const quotaBarWidth = termWidth >= 100 ? 8 : 5;
+  const ctxBarWidth = termWidth >= 100 ? 8 : 5;
+  const quotaBarWidth = termWidth >= 100 ? 6 : 4;
   const ctx = formatContext(safe.context_window, ctxBarWidth);
   const cache = formatCache(safe.context_window);
   const quotaItems = formatQuotaItems(safe.quota, safe.plan_tier, {
@@ -503,17 +493,9 @@ export function renderStatusLine(data = {}, options = {}) {
     barWidth: quotaBarWidth,
   });
 
-  // Row 1: state, model, project, session — evenly distributed
-  const line1 = distributeEvenly([state, model, project, session], termWidth, 2);
-  // Row 2: context bar, cache hit, cost — evenly distributed
-  const line2 = distributeEvenly([ctx, cache, cost], termWidth, 2);
-  // Row 3: plan tier, quota bars, counters — evenly distributed (omitted if empty)
-  const lines = [line1, line2];
-  const line3Items = [...quotaItems, counters].filter(Boolean);
-  if (line3Items.length > 0) {
-    lines.push(distributeEvenly(line3Items, termWidth, 2));
-  }
-  return lines.join('\n');
+  const line1 = joinFitting([state, model, project, session], sep, termWidth);
+  const line2 = joinFitting([ctx, cache, ...quotaItems, cost, counters], sep, termWidth);
+  return `${line1}\n${line2}`;
 }
 
 async function readStdin() {
