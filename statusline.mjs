@@ -542,16 +542,13 @@ function formatQuotaGroupTag(bucketFamily, modelFamily) {
 
 function formatQuotaItems(quota, planTier, { maxBuckets = 2, barWidth = 8, model = null } = {}) {
   const items = [];
-  if (planTier) {
-    items.push(style.brightMagenta(String(planTier)));
-  }
+  const modelFamily = detectModelFamily(model);
 
   if (quota && typeof quota === 'object') {
     const allEntries = Object.entries(quota)
       .filter(([, v]) => v && typeof v === 'object' && !v.disabled)
       .map(([id, v]) => ({ id, ...v }));
 
-    const modelFamily = detectModelFamily(model);
     const entries = selectQuotaEntriesForModel(allEntries, model).sort((a, b) => {
       const fa = typeof a.remaining_fraction === 'number' ? a.remaining_fraction : 1;
       const fb = typeof b.remaining_fraction === 'number' ? b.remaining_fraction : 1;
@@ -562,26 +559,32 @@ function formatQuotaItems(quota, planTier, { maxBuckets = 2, barWidth = 8, model
     });
 
     const chosen = entries.slice(0, maxBuckets);
-    for (let i = 0; i < chosen.length; i += 1) {
-      const b = chosen[i];
+    const groupTag =
+      chosen.length > 0 ? formatQuotaGroupTag(detectBucketFamily(chosen[0].id), modelFamily) : '';
+    const tierBadge = groupTag || (planTier ? String(planTier) : '');
+    if (tierBadge) {
+      items.push(style.brightMagenta(tierBadge));
+    }
+
+    for (const b of chosen) {
       const label = shortBucketLabel(b.id);
-      const groupTag = i === 0 ? formatQuotaGroupTag(detectBucketFamily(b.id), modelFamily) : '';
-      const prefix = groupTag ? `${style.brightBlack(`${groupTag} `)}${style.dim(label)}` : style.dim(label);
       const reset = formatDuration(b.reset_in_seconds);
       if (typeof b.remaining_fraction === 'number') {
         const pct = Math.max(0, Math.min(100, b.remaining_fraction * 100));
         const pctColor =
           pct <= 15 ? style.brightRed : pct <= 40 ? style.brightYellow : style.brightGreen;
         const bar = barWidth > 0 ? `${renderBar(pct, barWidth, { invert: true })} ` : '';
-        let seg = `${prefix} ${bar}${pctColor(`${Math.round(pct)}%`)}`;
+        let seg = `${style.dim(label)} ${bar}${pctColor(`${Math.round(pct)}%`)}`;
         if (reset) seg += ` ${style.brightBlack(`(${reset})`)}`;
         items.push(seg);
       } else if (typeof b.remaining_amount === 'number') {
-        let seg = `${prefix} ${style.brightCyan(String(b.remaining_amount))}`;
+        let seg = `${style.dim(label)} ${style.brightCyan(String(b.remaining_amount))}`;
         if (reset) seg += ` ${style.brightBlack(`(${reset})`)}`;
         items.push(seg);
       }
     }
+  } else if (planTier) {
+    items.push(style.brightMagenta(String(planTier)));
   }
 
   return items;
