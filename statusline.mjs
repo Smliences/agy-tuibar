@@ -531,6 +531,15 @@ function selectQuotaEntriesForModel(entries, model) {
   return entries;
 }
 
+function formatQuotaGroupTag(bucketFamily, modelFamily) {
+  if (bucketFamily === 'claude' || (bucketFamily === '3p' && modelFamily === 'claude')) {
+    return 'Claude';
+  }
+  if (bucketFamily === '3p') return '3P';
+  if (bucketFamily === 'gemini') return 'Gemini';
+  return '';
+}
+
 function formatQuotaItems(quota, planTier, { maxBuckets = 2, barWidth = 8, model = null } = {}) {
   const items = [];
   if (planTier) {
@@ -542,6 +551,7 @@ function formatQuotaItems(quota, planTier, { maxBuckets = 2, barWidth = 8, model
       .filter(([, v]) => v && typeof v === 'object' && !v.disabled)
       .map(([id, v]) => ({ id, ...v }));
 
+    const modelFamily = detectModelFamily(model);
     const entries = selectQuotaEntriesForModel(allEntries, model).sort((a, b) => {
       const fa = typeof a.remaining_fraction === 'number' ? a.remaining_fraction : 1;
       const fb = typeof b.remaining_fraction === 'number' ? b.remaining_fraction : 1;
@@ -552,19 +562,22 @@ function formatQuotaItems(quota, planTier, { maxBuckets = 2, barWidth = 8, model
     });
 
     const chosen = entries.slice(0, maxBuckets);
-    for (const b of chosen) {
+    for (let i = 0; i < chosen.length; i += 1) {
+      const b = chosen[i];
       const label = shortBucketLabel(b.id);
+      const groupTag = i === 0 ? formatQuotaGroupTag(detectBucketFamily(b.id), modelFamily) : '';
+      const prefix = groupTag ? `${style.brightBlack(`${groupTag} `)}${style.dim(label)}` : style.dim(label);
       const reset = formatDuration(b.reset_in_seconds);
       if (typeof b.remaining_fraction === 'number') {
         const pct = Math.max(0, Math.min(100, b.remaining_fraction * 100));
         const pctColor =
           pct <= 15 ? style.brightRed : pct <= 40 ? style.brightYellow : style.brightGreen;
         const bar = barWidth > 0 ? `${renderBar(pct, barWidth, { invert: true })} ` : '';
-        let seg = `${style.dim(label)} ${bar}${pctColor(`${Math.round(pct)}%`)}`;
+        let seg = `${prefix} ${bar}${pctColor(`${Math.round(pct)}%`)}`;
         if (reset) seg += ` ${style.brightBlack(`(${reset})`)}`;
         items.push(seg);
       } else if (typeof b.remaining_amount === 'number') {
-        let seg = `${style.dim(label)} ${style.brightCyan(String(b.remaining_amount))}`;
+        let seg = `${prefix} ${style.brightCyan(String(b.remaining_amount))}`;
         if (reset) seg += ` ${style.brightBlack(`(${reset})`)}`;
         items.push(seg);
       }

@@ -252,7 +252,7 @@ test('renderStatusLine shows Claude quota buckets when active model is Claude', 
   };
   const out = stripAnsi(renderStatusLine(payload, { branch: 'feat/model-aware-quota' }));
   const line2 = out.split('\n')[1];
-  assert.match(line2, /wk\s+[━─]+\s+65%\s+\(3d\)/);
+  assert.match(line2, /Claude wk\s+[━─]+\s+65%\s+\(3d\)/);
   assert.match(line2, /5h\s+[━─]+\s+84%\s+\(3h\)/);
   assert.doesNotMatch(line2, /11%|22%/);
 });
@@ -272,7 +272,7 @@ test('renderStatusLine matches 3p quota buckets for Claude when no claude-* buck
   };
   const out = stripAnsi(renderStatusLine(payload, { branch: 'main' }));
   const line2 = out.split('\n')[1];
-  assert.match(line2, /5h\s+[━─]+\s+77%\s+\(1h30m\)/);
+  assert.match(line2, /Claude 5h\s+[━─]+\s+77%\s+\(1h30m\)/);
   assert.match(line2, /wk\s+[━─]+\s+91%\s+\(5d\)/);
   assert.doesNotMatch(line2, /5%/);
 });
@@ -292,7 +292,7 @@ test('renderStatusLine shows Gemini quota buckets when active model is Gemini', 
   };
   const out = stripAnsi(renderStatusLine(payload, { branch: 'main' }));
   const line2 = out.split('\n')[1];
-  assert.match(line2, /5h\s+[━─]+\s+72%\s+\(2h37m\)/);
+  assert.match(line2, /Gemini 5h\s+[━─]+\s+72%\s+\(2h37m\)/);
   assert.match(line2, /wk\s+[━─]+\s+94%\s+\(6d11h\)/);
   assert.doesNotMatch(line2, /8%/);
 });
