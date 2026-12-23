@@ -482,27 +482,74 @@ function shortBucketLabel(id) {
   if (lower.includes('week')) return 'wk';
   if (lower.includes('day') || lower.includes('daily')) return 'day';
   if (lower.includes('month')) return 'mo';
-  return lower.replace(/^gemini[-_]?/, '').replace(/[-_]+/g, '').slice(0, 6) || 'q';
+  return (
+    lower
+      .replace(/^(?:gemini|claude|anthropic|3p)[-_]?/, '')
+      .replace(/[-_]+/g, '')
+      .slice(0, 6) || 'q'
+  );
 }
 
-function formatQuotaItems(quota, planTier, { maxBuckets = 2, barWidth = 8 } = {}) {
+export function detectModelFamily(model) {
+  if (!model || typeof model !== 'object') return '';
+  const text = `${model.id || ''} ${model.display_name || ''}`.toLowerCase();
+  if (/\b(?:claude|anthropic|opus|sonnet|haiku)\b/.test(text)) return 'claude';
+  if (/\b(?:gemini|argon|helium|neon|carbon|hydrogen)\b/.test(text)) return 'gemini';
+  return '';
+}
+
+function detectBucketFamily(id) {
+  const lower = String(id).toLowerCase();
+  if (/claude|anthropic|opus|sonnet|haiku/.test(lower)) return 'claude';
+  if (/gemini/.test(lower)) return 'gemini';
+  if (/(?:^|[-_])(?:3p|third[-_]?party|partner)(?:$|[-_])/.test(lower)) return '3p';
+  return 'generic';
+}
+
+function selectQuotaEntriesForModel(entries, model) {
+  const family = detectModelFamily(model);
+  if (!family || entries.length === 0) return entries;
+
+  if (family === 'claude') {
+    const claudeBuckets = entries.filter((e) => detectBucketFamily(e.id) === 'claude');
+    if (claudeBuckets.length > 0) return claudeBuckets;
+    const thirdPartyBuckets = entries.filter((e) => detectBucketFamily(e.id) === '3p');
+    if (thirdPartyBuckets.length > 0) return thirdPartyBuckets;
+    const genericBuckets = entries.filter((e) => detectBucketFamily(e.id) === 'generic');
+    if (genericBuckets.length > 0) return genericBuckets;
+    return entries;
+  }
+
+  if (family === 'gemini') {
+    const geminiBuckets = entries.filter((e) => detectBucketFamily(e.id) === 'gemini');
+    if (geminiBuckets.length > 0) return geminiBuckets;
+    const genericBuckets = entries.filter((e) => detectBucketFamily(e.id) === 'generic');
+    if (genericBuckets.length > 0) return genericBuckets;
+    return entries;
+  }
+
+  return entries;
+}
+
+function formatQuotaItems(quota, planTier, { maxBuckets = 2, barWidth = 8, model = null } = {}) {
   const items = [];
   if (planTier) {
     items.push(style.brightMagenta(String(planTier)));
   }
 
   if (quota && typeof quota === 'object') {
-    const entries = Object.entries(quota)
+    const allEntries = Object.entries(quota)
       .filter(([, v]) => v && typeof v === 'object' && !v.disabled)
-      .map(([id, v]) => ({ id, ...v }))
-      .sort((a, b) => {
-        const fa = typeof a.remaining_fraction === 'number' ? a.remaining_fraction : 1;
-        const fb = typeof b.remaining_fraction === 'number' ? b.remaining_fraction : 1;
-        if (Math.abs(fa - fb) > 0.01) return fa - fb;
-        const ra = typeof a.reset_in_seconds === 'number' ? a.reset_in_seconds : Infinity;
-        const rb = typeof b.reset_in_seconds === 'number' ? b.reset_in_seconds : Infinity;
-        return ra - rb;
-      });
+      .map(([id, v]) => ({ id, ...v }));
+
+    const entries = selectQuotaEntriesForModel(allEntries, model).sort((a, b) => {
+      const fa = typeof a.remaining_fraction === 'number' ? a.remaining_fraction : 1;
+      const fb = typeof b.remaining_fraction === 'number' ? b.remaining_fraction : 1;
+      if (Math.abs(fa - fb) > 0.01) return fa - fb;
+      const ra = typeof a.reset_in_seconds === 'number' ? a.reset_in_seconds : Infinity;
+      const rb = typeof b.reset_in_seconds === 'number' ? b.reset_in_seconds : Infinity;
+      return ra - rb;
+    });
 
     const chosen = entries.slice(0, maxBuckets);
     for (const b of chosen) {
@@ -606,7 +653,11 @@ export function renderStatusLine(data = {}, options = {}) {
     // Compact single-line layout for narrow terminals (keep project visible)
     const ctx = formatContext(safe.context_window, 0);
     const cache = formatCache(safe.context_window);
-    const quota = formatQuotaItems(safe.quota, safe.plan_tier, { maxBuckets: 1, barWidth: 0 });
+    const quota = formatQuotaItems(safe.quota, safe.plan_tier, {
+      maxBuckets: 1,
+      barWidth: 0,
+      model: safe.model,
+    });
     return joinFitting([state, project, ctx, cache, quota[0]], sep, termWidth);
   }
 
@@ -617,6 +668,7 @@ export function renderStatusLine(data = {}, options = {}) {
   const quotaItems = formatQuotaItems(safe.quota, safe.plan_tier, {
     maxBuckets: termWidth >= 96 ? 2 : 1,
     barWidth: quotaBarWidth,
+    model: safe.model,
   });
 
   const line1 = joinFitting([state, model, ctx, project, session], sep, termWidth);

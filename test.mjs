@@ -7,6 +7,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import {
+  detectModelFamily,
   formatDuration,
   formatTokens,
   readGitBranch,
@@ -223,6 +224,77 @@ test('renderStatusLine collapses cleanly on narrow terminals', () => {
   );
   assert.equal(out.includes('\n'), false);
   assert.ok(stringWidth(out) <= 60);
+});
+
+test('detectModelFamily identifies claude and gemini models', () => {
+  assert.equal(detectModelFamily({ id: 'Claude Opus 5.5 (Medium)' }), 'claude');
+  assert.equal(detectModelFamily({ display_name: 'Claude Sonnet 4.5 (High)' }), 'claude');
+  assert.equal(detectModelFamily({ id: 'Gemini Helium (Medium)' }), 'gemini');
+  assert.equal(detectModelFamily({ display_name: 'Gemini 4 Argon (Low)' }), 'gemini');
+  assert.equal(detectModelFamily({ id: 'Custom Model' }), '');
+  assert.equal(detectModelFamily(null), '');
+});
+
+test('renderStatusLine shows Claude quota buckets when active model is Claude', () => {
+  const payload = {
+    ...SAMPLE_FULL,
+    model: {
+      id: 'Claude Opus 5.5 (Medium)',
+      display_name: 'Claude Opus 5.5 (Medium)',
+      effort: 'medium',
+    },
+    quota: {
+      'gemini-5h': { remaining_fraction: 0.11, reset_in_seconds: 1200 },
+      'gemini-weekly': { remaining_fraction: 0.22, reset_in_seconds: 86400 },
+      'claude-5h': { remaining_fraction: 0.84, reset_in_seconds: 10800 },
+      'claude-weekly': { remaining_fraction: 0.65, reset_in_seconds: 259200 },
+    },
+  };
+  const out = stripAnsi(renderStatusLine(payload, { branch: 'feat/model-aware-quota' }));
+  const line2 = out.split('\n')[1];
+  assert.match(line2, /wk\s+[━─]+\s+65%\s+\(3d\)/);
+  assert.match(line2, /5h\s+[━─]+\s+84%\s+\(3h\)/);
+  assert.doesNotMatch(line2, /11%|22%/);
+});
+
+test('renderStatusLine matches 3p quota buckets for Claude when no claude-* bucket exists', () => {
+  const payload = {
+    ...SAMPLE_FULL,
+    model: {
+      id: 'Claude Sonnet 4.5',
+      display_name: 'Claude Sonnet 4.5',
+    },
+    quota: {
+      'gemini-5h': { remaining_fraction: 0.05, reset_in_seconds: 600 },
+      '3p-5h': { remaining_fraction: 0.77, reset_in_seconds: 5400 },
+      '3p-weekly': { remaining_fraction: 0.91, reset_in_seconds: 432000 },
+    },
+  };
+  const out = stripAnsi(renderStatusLine(payload, { branch: 'main' }));
+  const line2 = out.split('\n')[1];
+  assert.match(line2, /5h\s+[━─]+\s+77%\s+\(1h30m\)/);
+  assert.match(line2, /wk\s+[━─]+\s+91%\s+\(5d\)/);
+  assert.doesNotMatch(line2, /5%/);
+});
+
+test('renderStatusLine shows Gemini quota buckets when active model is Gemini', () => {
+  const payload = {
+    ...SAMPLE_FULL,
+    model: {
+      id: 'Gemini Helium (Medium)',
+      display_name: 'Gemini Helium (Medium)',
+    },
+    quota: {
+      'claude-5h': { remaining_fraction: 0.08, reset_in_seconds: 900 },
+      'gemini-5h': { remaining_fraction: 0.72, reset_in_seconds: 9420 },
+      'gemini-weekly': { remaining_fraction: 0.94, reset_in_seconds: 560580 },
+    },
+  };
+  const out = stripAnsi(renderStatusLine(payload, { branch: 'main' }));
+  const line2 = out.split('\n')[1];
+  assert.match(line2, /5h\s+[━─]+\s+72%\s+\(2h37m\)/);
+  assert.match(line2, /wk\s+[━─]+\s+94%\s+\(6d11h\)/);
+  assert.doesNotMatch(line2, /8%/);
 });
 
 test('CLI handles empty and invalid JSON gracefully with exit code 0', () => {
