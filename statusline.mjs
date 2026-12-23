@@ -531,11 +531,18 @@ function selectQuotaEntriesForModel(entries, model) {
   return entries;
 }
 
+function formatQuotaGroupTag(bucketFamily, modelFamily) {
+  if (bucketFamily === 'claude' || (bucketFamily === '3p' && modelFamily === 'claude')) {
+    return 'Claude';
+  }
+  if (bucketFamily === '3p') return '3P';
+  if (bucketFamily === 'gemini') return 'Gemini';
+  return '';
+}
+
 function formatQuotaItems(quota, planTier, { maxBuckets = 2, barWidth = 8, model = null } = {}) {
   const items = [];
-  if (planTier) {
-    items.push(style.brightMagenta(String(planTier)));
-  }
+  const modelFamily = detectModelFamily(model);
 
   if (quota && typeof quota === 'object') {
     const allEntries = Object.entries(quota)
@@ -552,6 +559,13 @@ function formatQuotaItems(quota, planTier, { maxBuckets = 2, barWidth = 8, model
     });
 
     const chosen = entries.slice(0, maxBuckets);
+    const groupTag =
+      chosen.length > 0 ? formatQuotaGroupTag(detectBucketFamily(chosen[0].id), modelFamily) : '';
+    const tierBadge = groupTag || (planTier ? String(planTier) : '');
+    if (tierBadge) {
+      items.push(style.brightMagenta(tierBadge));
+    }
+
     for (const b of chosen) {
       const label = shortBucketLabel(b.id);
       const reset = formatDuration(b.reset_in_seconds);
@@ -569,6 +583,8 @@ function formatQuotaItems(quota, planTier, { maxBuckets = 2, barWidth = 8, model
         items.push(seg);
       }
     }
+  } else if (planTier) {
+    items.push(style.brightMagenta(String(planTier)));
   }
 
   return items;
